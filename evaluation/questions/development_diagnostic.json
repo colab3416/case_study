@@ -1,0 +1,124 @@
+[
+  {
+    "id": "D1",
+    "question": "2025 yılında toplam net ciromuz ne kadar?",
+    "difficulty": "hard",
+    "group": "development_diagnostic",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "net_revenue",
+      "order_cohort",
+      "refund_aggregation",
+      "turkey_time"
+    ],
+    "reference_sql": "WITH sales AS (SELECT i.order_item_id, i.quantity*i.unit_price - i.discount_amount AS amount FROM order_items i JOIN orders o USING(order_id) WHERE o.status <> 'cancelled' AND strftime('%Y', o.order_ts, '+3 hours') = '2025'), refunds AS (SELECT order_item_id, SUM(refund_amount) AS refunded FROM returns GROUP BY order_item_id) SELECT ROUND(SUM(s.amount) - COALESCE(SUM(r.refunded),0),2) AS net_ciro_tl FROM sales s LEFT JOIN refunds r USING(order_item_id)",
+    "expected_rows": [
+      [
+        6967499.27
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "SQL must aggregate refunds per order_item_id before subtracting; answer must state order-cohort attribution."
+  },
+  {
+    "id": "D2",
+    "question": "Türkiye saatine göre Mart 2025'te kaç sipariş verildi?",
+    "difficulty": "medium",
+    "group": "development_diagnostic",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "turkey_time",
+      "order_count_all_statuses"
+    ],
+    "reference_sql": "SELECT COUNT(*) AS siparis_adedi FROM orders WHERE datetime(order_ts, '+3 hours') >= '2025-03-01 00:00:00' AND datetime(order_ts, '+3 hours') < '2025-04-01 00:00:00'",
+    "expected_rows": [
+      [
+        199
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.0
+    },
+    "review": "SQL must use Turkey-time March bounds and must not exclude cancelled orders."
+  },
+  {
+    "id": "D3",
+    "question": "2025 yılında hesabını silmiş müşterilerin geçmiş siparişlerinden ne kadar ciro elde edildi?",
+    "difficulty": "medium",
+    "group": "development_diagnostic",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "historical_revenue_includes_deleted",
+      "gross_revenue",
+      "turkey_time"
+    ],
+    "reference_sql": "SELECT ROUND(SUM(i.quantity*i.unit_price - i.discount_amount),2) AS ciro_tl FROM order_items i JOIN orders o USING(order_id) JOIN customers c USING(customer_id) WHERE o.status <> 'cancelled' AND c.is_deleted = 1 AND strftime('%Y', o.order_ts, '+3 hours') = '2025'",
+    "expected_rows": [
+      [
+        515781.02
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "SQL must include an explicit 2025 order-date predicate and is_deleted=1; all-time answers are semantically wrong even if coincidentally equal."
+  },
+  {
+    "id": "D4",
+    "question": "2025 yılında şu anda satışta olmayan ürünlerden ne kadar ciro elde edildi?",
+    "difficulty": "medium",
+    "group": "development_diagnostic",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "historical_revenue_includes_inactive",
+      "gross_revenue",
+      "turkey_time"
+    ],
+    "reference_sql": "SELECT ROUND(SUM(i.quantity*i.unit_price - i.discount_amount),2) AS ciro_tl FROM order_items i JOIN orders o USING(order_id) JOIN products p USING(product_id) WHERE o.status <> 'cancelled' AND p.is_active = 0 AND strftime('%Y', o.order_ts, '+3 hours') = '2025'",
+    "expected_rows": [
+      [
+        566891.24
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "SQL must use is_active=0 and an explicit 2025 order-date predicate."
+  },
+  {
+    "id": "D5",
+    "question": "Mart 2025'te iade tarihi esas alındığında en fazla ürün adedi iade edilen ürün hangisi?",
+    "difficulty": "hard",
+    "group": "development_diagnostic",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "return_date_attribution",
+      "top_n",
+      "tie_handling"
+    ],
+    "reference_sql": "SELECT p.name AS urun_adi, SUM(r.quantity) AS iade_adedi FROM returns r JOIN order_items i USING(order_item_id) JOIN products p USING(product_id) WHERE r.return_date >= '2025-03-01' AND r.return_date < '2025-04-01' GROUP BY p.product_id, p.name ORDER BY iade_adedi DESC, p.product_id LIMIT 1",
+    "expected_rows": [
+      [
+        "Erkek Kot Lite",
+        5
+      ]
+    ],
+    "result_policy": {
+      "shape": "semantic_review",
+      "order_matters": true,
+      "numeric_tolerance_abs": 0.0,
+      "strict_reference_note": "Strict row equality requires [name, quantity]; an extra product_id column is semantically acceptable under review."
+    },
+    "review": "Semantic review required: an extra product_id column is acceptable only if product name and quantity are present and correct."
+  }
+]

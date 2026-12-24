@@ -1,0 +1,38 @@
+{
+  "version": "1.0",
+  "description": "Kuzey Market Text-to-SQL evaluation dataset. Model-generated SQL is never used as ground truth.",
+  "groups": {
+    "supplied": {
+      "file": "questions/supplied.json",
+      "purpose": "Case-study supplied examples; reused without modifying the source file.",
+      "seen_in_prompt_tuning": true
+    },
+    "development_diagnostic": {
+      "file": "questions/development_diagnostic.json",
+      "purpose": "Five Phase 3.1 diagnostic questions used during development.",
+      "seen_in_prompt_tuning": true
+    },
+    "new_holdout": {
+      "file": "questions/new_holdout.json",
+      "purpose": "Seven newly authored questions not submitted to the model before Phase 4.1.",
+      "seen_in_prompt_tuning": false
+    },
+    "synthetic_generalization": {
+      "file": "questions/synthetic_generalization.json",
+      "purpose": "Existing synthetic semantic cases for generalization testing.",
+      "seen_in_prompt_tuning": true
+    }
+  },
+  "reference_policy": {
+    "database": "CaseStudy/ecommerce_dev.db",
+    "access": "read_only",
+    "verifier": "evaluation/verify_references.py",
+    "model_generated_sql_as_ground_truth": false
+  },
+  "comparison_defaults": {
+    "numeric_tolerance_abs": 0.005,
+    "numeric_tolerance_note": "Cent-level tolerance for REAL monetary values; counts use exact matching.",
+    "order_matters": false,
+    "null_equals_null": true
+  }
+}

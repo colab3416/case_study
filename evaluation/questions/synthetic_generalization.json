@@ -1,0 +1,195 @@
+[
+  {
+    "id": "S1",
+    "question": "Türkiye saatine göre Şubat 2025 ciromuz ne kadar?",
+    "difficulty": "generalization",
+    "group": "synthetic_generalization",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "turkey_month_boundary",
+      "gross_revenue"
+    ],
+    "reference_source": "tests/semantic_fixtures.py",
+    "expected_rows": [
+      [
+        190.0
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "Run against the temporary synthetic fixture; independent references are defined in tests/semantic_fixtures.py.",
+    "reference_sql": "SELECT ROUND(SUM(i.quantity*i.unit_price-i.discount_amount),2) AS ciro_tl FROM order_items i JOIN orders o USING(order_id) WHERE o.status<>'cancelled' AND datetime(o.order_ts,'+3 hours') >= '2025-02-01' AND datetime(o.order_ts,'+3 hours') < '2025-03-01'"
+  },
+  {
+    "id": "S2",
+    "question": "Türkiye saatine göre 2025 yılının toplam cirosu ne kadar?",
+    "difficulty": "generalization",
+    "group": "synthetic_generalization",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "turkey_year_boundary",
+      "gross_revenue"
+    ],
+    "reference_source": "tests/semantic_fixtures.py",
+    "expected_rows": [
+      [
+        385.0
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "Run against the temporary synthetic fixture; independent references are defined in tests/semantic_fixtures.py.",
+    "reference_sql": "SELECT ROUND(SUM(i.quantity*i.unit_price-i.discount_amount),2) AS ciro_tl FROM order_items i JOIN orders o USING(order_id) WHERE o.status<>'cancelled' AND datetime(o.order_ts,'+3 hours') >= '2025-01-01' AND datetime(o.order_ts,'+3 hours') < '2026-01-01'"
+  },
+  {
+    "id": "S3",
+    "question": "2025 yılının toplam net cirosu ne kadar?",
+    "difficulty": "generalization",
+    "group": "synthetic_generalization",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "net_revenue",
+      "refund_aggregation",
+      "cross_year_refund"
+    ],
+    "reference_source": "tests/semantic_fixtures.py",
+    "expected_rows": [
+      [
+        295.0
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "Run against the temporary synthetic fixture; independent references are defined in tests/semantic_fixtures.py.",
+    "reference_sql": "WITH sales AS (SELECT i.order_item_id, i.quantity*i.unit_price-i.discount_amount AS amount FROM order_items i JOIN orders o USING(order_id) WHERE o.status<>'cancelled' AND datetime(o.order_ts,'+3 hours') >= '2025-01-01' AND datetime(o.order_ts,'+3 hours') < '2026-01-01'), refunds AS (SELECT order_item_id, SUM(refund_amount) AS refunded FROM returns GROUP BY order_item_id) SELECT ROUND(SUM(s.amount)-COALESCE(SUM(r.refunded),0),2) AS net_ciro_tl FROM sales s LEFT JOIN refunds r USING(order_item_id)"
+  },
+  {
+    "id": "S4",
+    "question": "2025 satışlarının cirosundan yalnızca 2025 yılında kaydedilen ilgili iadeleri düşersek net ciro ne kadar?",
+    "difficulty": "generalization",
+    "group": "synthetic_generalization",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "return_date_attribution",
+      "refund_aggregation"
+    ],
+    "reference_source": "tests/semantic_fixtures.py",
+    "expected_rows": [
+      [
+        315.0
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "Run against the temporary synthetic fixture; independent references are defined in tests/semantic_fixtures.py.",
+    "reference_sql": "WITH sales AS (SELECT i.order_item_id, i.quantity*i.unit_price-i.discount_amount AS amount FROM order_items i JOIN orders o USING(order_id) WHERE o.status<>'cancelled' AND datetime(o.order_ts,'+3 hours') >= '2025-01-01' AND datetime(o.order_ts,'+3 hours') < '2026-01-01'), refunds AS (SELECT order_item_id, SUM(refund_amount) AS refunded FROM returns WHERE return_date >= '2025-01-01' AND return_date < '2026-01-01' GROUP BY order_item_id) SELECT ROUND(SUM(s.amount)-COALESCE(SUM(r.refunded),0),2) AS net_ciro_tl FROM sales s LEFT JOIN refunds r USING(order_item_id)"
+  },
+  {
+    "id": "S5",
+    "question": "2025 yılında hesabını silmiş müşterilerden elde edilen ciro ne kadar?",
+    "difficulty": "generalization",
+    "group": "synthetic_generalization",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "historical_revenue_includes_deleted",
+      "turkey_time"
+    ],
+    "reference_source": "tests/semantic_fixtures.py",
+    "expected_rows": [
+      [
+        190.0
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "Run against the temporary synthetic fixture; independent references are defined in tests/semantic_fixtures.py.",
+    "reference_sql": "SELECT ROUND(SUM(i.quantity*i.unit_price-i.discount_amount),2) AS ciro_tl FROM order_items i JOIN orders o USING(order_id) JOIN customers c USING(customer_id) WHERE c.is_deleted=1 AND o.status<>'cancelled' AND strftime('%Y',o.order_ts,'+3 hours')='2025'"
+  },
+  {
+    "id": "S6",
+    "question": "2025 yılında şu anda satışta olmayan ürünlerden elde edilen ciro ne kadar?",
+    "difficulty": "generalization",
+    "group": "synthetic_generalization",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "historical_revenue_includes_inactive",
+      "turkey_time"
+    ],
+    "reference_source": "tests/semantic_fixtures.py",
+    "expected_rows": [
+      [
+        190.0
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "Run against the temporary synthetic fixture; independent references are defined in tests/semantic_fixtures.py.",
+    "reference_sql": "SELECT ROUND(SUM(i.quantity*i.unit_price-i.discount_amount),2) AS ciro_tl FROM order_items i JOIN orders o USING(order_id) JOIN products p USING(product_id) WHERE p.is_active=0 AND o.status<>'cancelled' AND strftime('%Y',o.order_ts,'+3 hours')='2025'"
+  },
+  {
+    "id": "S7",
+    "question": "Elektronik kategorisinin tüm alt kategorileri dahil 2025 cirosu ne kadar?",
+    "difficulty": "generalization",
+    "group": "synthetic_generalization",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "recursive_category",
+      "gross_revenue"
+    ],
+    "reference_source": "tests/semantic_fixtures.py",
+    "expected_rows": [
+      [
+        385.0
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "Run against the temporary synthetic fixture; independent references are defined in tests/semantic_fixtures.py.",
+    "reference_sql": "WITH RECURSIVE kat AS (SELECT category_id FROM categories WHERE name='Elektronik' UNION ALL SELECT c.category_id FROM categories c JOIN kat k ON c.parent_id=k.category_id) SELECT ROUND(SUM(i.quantity*i.unit_price-i.discount_amount),2) AS ciro_tl FROM order_items i JOIN orders o USING(order_id) JOIN products p USING(product_id) WHERE p.category_id IN (SELECT category_id FROM kat) AND o.status<>'cancelled' AND strftime('%Y',o.order_ts,'+3 hours')='2025'"
+  },
+  {
+    "id": "S8",
+    "question": "Türkiye saatine göre Mart 2025'te kaç sipariş verildi?",
+    "difficulty": "generalization",
+    "group": "synthetic_generalization",
+    "expected_behavior": "sql_answer",
+    "business_rules": [
+      "turkey_time",
+      "order_count_all_statuses"
+    ],
+    "reference_source": "tests/semantic_fixtures.py",
+    "expected_rows": [
+      [
+        2
+      ]
+    ],
+    "result_policy": {
+      "shape": "exact",
+      "order_matters": false,
+      "numeric_tolerance_abs": 0.005
+    },
+    "review": "Run against the temporary synthetic fixture; independent references are defined in tests/semantic_fixtures.py.",
+    "reference_sql": "SELECT COUNT(*) AS siparis_adedi FROM orders WHERE datetime(order_ts,'+3 hours') >= '2025-03-01' AND datetime(order_ts,'+3 hours') < '2025-04-01'"
+  }
+]
