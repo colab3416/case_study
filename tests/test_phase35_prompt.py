@@ -1,4 +1,5 @@
-"""Faz 3.5 — metrik tanımı, tarih disiplini ve parasal özet talimatları."""
+"""Ciro, iade ve tarih kurallarının modele doğru aktarılmasını test eder."""
+
 import json
 import sys
 import tempfile

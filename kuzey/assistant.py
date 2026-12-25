@@ -1,3 +1,5 @@
+"""Türkçe sorudan SQL planına, güvenli sorgudan kullanıcı cevabına kadar akışı yönetir."""
+
 import json
 import sqlite3
 
@@ -102,7 +104,6 @@ class ReportingAssistant:
 
     @staticmethod
     def _reject_duplicate_keys(pairs):
-        """JSON nesnelerinde yinelenen anahtarları sessizce kabul etmez."""
         result = {}
         for key, value in pairs:
             if key in result:
@@ -112,7 +113,6 @@ class ReportingAssistant:
 
     @classmethod
     def _parse_plan(cls, raw):
-        """Planı doğrular: sql veya answer; sql isteğe bağlı assumption alabilir."""
         plan = json.loads(raw, object_pairs_hook=cls._reject_duplicate_keys)
         if not isinstance(plan, dict):
             raise ValueError("Model bir JSON nesnesi döndürmeli.")
@@ -125,19 +125,16 @@ class ReportingAssistant:
 
     @staticmethod
     def _planning_messages(messages, raw, feedback):
-        """Bozuk planı e-postasız ve sınırlı biçimde modele geri bildirir."""
         return messages + [
             {"role": "assistant", "content": safe_excerpt(raw)},
             {"role": "user", "content": safe_excerpt(feedback)},
         ]
 
     def _execute_with_repair(self, messages, sql, raw):
-        """SQL yürütür; yalnızca düzeltilebilir SQLite hatalarında onarım önerir."""
         try:
             columns, rows = run_report_query(self.db_path, sql)
             return ("ok", (columns, rows), None)
         except QueryRejected as exc:
-            # Güvenlik/kaynak reddi: onarım yapılmaz.
             return ("error", None, str(exc))
         except (sqlite3.OperationalError, sqlite3.ProgrammingError) as exc:
             feedback = f"SQLite hatası: {safe_error_detail(exc)}. Sorguyu düzelt."
@@ -163,8 +160,7 @@ class ReportingAssistant:
         plan_corrections = 0
         sql_repairs = 0
         planning_calls = 0
-        # Açık üst sınırlar: toplam üç planlama çağrısı; bunların en fazla biri
-        # bozuk-plan düzeltmesi ve en fazla biri SQL onarımı olabilir.
+        # İlk plandan sonra JSON ve SQL hataları için birer düzeltme hakkı veriyorum.
         while planning_calls < 3:
             planning_calls += 1
             try:
@@ -190,8 +186,6 @@ class ReportingAssistant:
                 return {**record, "answer": redact_emails(plan["answer"])}
 
             sql = plan["sql"]
-            # Varsayım yalnızca bu planın SQL'i başarıyla yürütülürse kullanılır.
-            # SQL onarımı yeni bir plan üretir; eski varsayım taşınmaz.
             assumption = (sanitize_assumption(plan["assumption"])
                           if "assumption" in plan else None)
             if contains_email(sql):
@@ -205,15 +199,14 @@ class ReportingAssistant:
                 messages = payload
                 continue
             if status == "error":
+                # Yetki veya kaynak limiti nedeniyle durdurulan sorguyu yeniden denemiyorum.
                 return {**record, "answer": error}
 
             columns, rows = payload
-            # SQL sonucundaki e-posta benzeri metinleri özet modeline gönderme.
             safe_result = safe_rows(rows)
             safe_columns = [redact_emails(str(column)) for column in columns]
 
-            # Çok satırlı veya boş sonuçları doğrudan ve deterministik sun.
-            # Ek LLM çağrısı ve uydurma toplam/eğilim riski oluşmaz.
+            # Boş veya çok satırlı sonuçlarda ek model çağrısı yapmıyorum.
             if len(safe_result) != 1:
                 return {
                     **record,
@@ -223,8 +216,6 @@ class ReportingAssistant:
                 }
 
             result = {
-                # Kullanıcı girdisi çıktı sözleşmesinde aynen korunur; ancak
-                # özet modeline gönderilen kopyada e-posta maskelenir.
                 "question": safe_excerpt(question),
                 "sql": sql,
                 "columns": safe_columns,
@@ -254,6 +245,7 @@ class ReportingAssistant:
                     {"role": "user", "content": payload_json},
                 ])
             except (httpx.HTTPError, ValueError, OSError, TypeError):
+                # Özet çağrısı hata verirse sorgu sonucunu tablo olarak gösteriyorum.
                 return {
                     **record,
                     "sql": sql,

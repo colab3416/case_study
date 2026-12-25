@@ -1,3 +1,5 @@
+"""Sağlayıcı ayarlarını ve HTTP istek biçimini sabit yanıtlarla test eder."""
+
 import os
 import unittest
 from unittest.mock import patch

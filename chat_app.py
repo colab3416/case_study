@@ -1,4 +1,5 @@
-"""Kuzey Market asistanını yerel Gradio sohbeti olarak çalıştırır."""
+"""Raporlama asistanını Gradio üzerinde, oturum geçmişi olan bir sohbet olarak açar."""
+
 import argparse
 import sqlite3
 from pathlib import Path
@@ -9,7 +10,6 @@ from kuzey.safety import redact_emails
 
 
 def text_history(history):
-    """Gradio metin bloklarını asistanın mesaj biçimine dönüştürür."""
     messages = []
     for message in history[-CHAT_HISTORY_MESSAGES:]:
         content = message.get("content")

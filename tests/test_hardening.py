@@ -1,4 +1,5 @@
-"""Faz 2.2 — asistan orkestrasyonu, çıktı güvenliği ve toplu iş testleri."""
+"""Bozuk model yanıtı, SQL hatası, kişisel veri ve toplu çalışma senaryolarını test eder."""
+
 import io
 import json
 import os
@@ -102,8 +103,6 @@ class TestPlanValidation(AssistantTestBase):
         self.assertEqual(result["answer"], PLAN_ERROR)
 
     def test_plan_correction_and_sql_repair_budgets_are_independent(self):
-        # 1) bozuk JSON -> plan düzeltme; 2) SQL hatası -> SQL onarımı;
-        # 3) geçerli plan -> başarılı yürütme ve özet.
         model, result = self.ask([
             "not json",
             '{"sql":"SELECT missing_column FROM products"}',
@@ -193,7 +192,6 @@ class TestPrivacy(AssistantTestBase):
         self.assertIn("[e-posta gizlendi]", result["answer"])
 
     def test_text_values_in_rows_redacted_before_summary_and_output(self):
-        # products.description serbest metin; sentetik kayda e-posta ekleyelim.
         con = sqlite3.connect(self.db)
         con.execute("UPDATE products SET description = 'iletişim: ali@example.com'")
         con.commit()
@@ -240,7 +238,6 @@ class TestPrivacy(AssistantTestBase):
         json.dumps(rows)
 
     def test_redaction_limitations_documented(self):
-        # Desen tabanlı filtre her kodlanmış/olağan dışı gösterimi yakalamaz.
         self.assertFalse(contains_email("ayse [at] example [dot] com"))
         self.assertTrue(contains_email("ayse@example.com"))
         self.assertEqual(redact_emails("ayse@example.com"), "[e-posta gizlendi]")
@@ -291,7 +288,6 @@ class TestProviderAndDbFailures(AssistantTestBase):
         result = ReportingAssistant(self.db, model).ask("Kaç ürün?")
         self.assertEqual(result["sql"], SQL)
         self.assertEqual(result["rows"], [[1]])
-        # Sayısal sonuç deterministik olarak korunur; uydurma özet üretilmez.
         self.assertIn("Sorgu sonucu", result["answer"])
         self.assertIn("1", result["answer"])
         self.assertNotIn("boom", result["answer"])
@@ -378,8 +374,6 @@ class TestBatchIsolation(unittest.TestCase):
 
     @patch("ask.ChatModel")
     def test_invalid_later_item_blocks_all_execution_and_output(self, provider):
-        # İlk kayıt geçerli; ikinci kayıt geçersiz. Doğrulama tüm kayıtlarda
-        # önceden yapıldığı için model çağrısı ve çıktı dosyası oluşmamalı.
         self.out.write_text("önceki içerik", encoding="utf-8")
         self.batch.write_text(json.dumps([
             {"id": "Q1", "question": "İlk soru"},

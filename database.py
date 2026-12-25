@@ -1,3 +1,5 @@
+"""SQLite bağlantısını salt okunur açar ve modelin ürettiği SQL'i güvenlik sınırlarıyla çalıştırır."""
+
 import sqlite3
 import math
 from time import monotonic
@@ -8,7 +10,6 @@ from pathlib import Path
 
 @contextmanager
 def open_readonly(db_path: str | Path) -> Iterator[sqlite3.Connection]:
-    """Projenin inceleme sorguları için salt okunur bir SQLite bağlantısı açar."""
     path = Path(db_path).expanduser().resolve(strict=True)
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
@@ -17,7 +18,7 @@ def open_readonly(db_path: str | Path) -> Iterator[sqlite3.Connection]:
         yield connection
 
 
-# Modelin sorgulayabileceği alanlar. Aynı liste şema bilgisini hazırlarken de kullanılabilir.
+# Şema ve SQLite authorizer aynı sütun listesini kullanıyor.
 REPORT_COLUMNS = {
     "categories": ("category_id", "name", "parent_id"),
     "customers": ("customer_id", "full_name", "city", "signup_date", "is_deleted"),
@@ -35,13 +36,13 @@ REPORT_FUNCTIONS = frozenset("""
 
 
 class QueryRejected(ValueError):
-    """Sorgu, erişim veya kaynak sınırlarından birine takıldı."""
+    """Erişim veya kaynak sınırı nedeniyle reddedilen sorgu."""
 
 
 def run_report_query(
     db_path: str | Path, sql: str, *, max_rows: int = 500, timeout_seconds: float = 3.0
 ) -> tuple[list[str], list[tuple]]:
-    """Tek bir rapor sorgusunu çalıştırır ve sütun adlarıyla satırları döndürür."""
+    """Sorguyu salt okunur çalıştırır, sütun adlarını ve satırları döndürür."""
     if max_rows < 1 or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
         raise ValueError("Satır ve süre sınırları pozitif olmalı.")
 
@@ -51,11 +52,10 @@ def run_report_query(
         nonlocal denied
         if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
             return sqlite3.SQLITE_OK
-        # COUNT(*) geçici sorgu sonucunu (CTE) sayarken SQLite şema adı vermez.
+        # SQLite, CTE üzerinde COUNT(*) için şema ve sütun adı vermez.
         if action == sqlite3.SQLITE_READ and schema is None and second == "" and first not in stored_names:
             return sqlite3.SQLITE_OK
         if action == sqlite3.SQLITE_READ and first in REPORT_COLUMNS:
-            # SQLite, COUNT(*) için sütun adını boş iletir.
             if schema in ("main", None) and (second == "" or second in REPORT_COLUMNS[first]):
                 return sqlite3.SQLITE_OK
         if action == sqlite3.SQLITE_FUNCTION and second in REPORT_FUNCTIONS:
@@ -80,9 +80,7 @@ def run_report_query(
                 raise QueryRejected("Bu işleme veya alana erişim izni yok.") from exc
             if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT:
                 raise QueryRejected("Sorgu süre sınırını aştı.") from exc
-            # pysqlite, ardışık ifadeleri yürütmeyi kendi ayırıcısında reddeder;
-            # buradaki tek iş sınıflandırmayı düzeltmektir: çok ifadeli istek
-            # onarılabilir bir SQL hatası değil, güvenlik ihlalidir.
+            # Birden fazla ifade varsa SQL onarımına göndermiyorum.
             if isinstance(exc, sqlite3.ProgrammingError) and "one statement at a time" in str(exc):
                 raise QueryRejected("Tek bir okuma sorgusu gerekli.") from exc
             raise

@@ -1,9 +1,5 @@
-"""Güvenlik katmanı regresyon testleri.
+"""Salt okuma, sütun erişimi, satır limiti ve timeout kontrollerini test eder."""
 
-Her test, izole bir geçici SQLite veritabanında sentetik kayıtlarla çalışır.
-Sağlanan geliştirme veritabanına asla dokunulmaz. Zaman aşımı testleri sınırlı
-ve deterministiktir (ağır özyinelemeli CTE + progress handler).
-"""
 import sqlite3
 import tempfile
 import time
@@ -43,7 +39,7 @@ INSERT INTO returns VALUES (1, 1, '2025-03-15', 1, 'hasarlı', 25.0);
 INSERT INTO secrets VALUES ('gizli-token');
 """
 
-# Tek satır sonuç üreten, yalnızca süre sınırının durdurabileceği sorgu.
+# Tek satır dönen sorguyla timeout'u satır limitinden ayrı test ediyorum.
 HEAVY_SINGLE_ROW = """
 WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM cnt)
 SELECT COUNT(*) FROM cnt
@@ -63,7 +59,6 @@ class SecurityTestBase(unittest.TestCase):
         self.tmp.cleanup()
 
     def db_state(self):
-        """Veritabanı içeriğinin parmak izi: tablolar, satır sayıları, indeksler."""
         con = sqlite3.connect(self.db_path)
         try:
             tables = con.execute(
@@ -87,8 +82,6 @@ class SecurityTestBase(unittest.TestCase):
 
 
 class TestValidReportingQueries(SecurityTestBase):
-    """A. Geçerli raporlama sorguları — meşru kullanım bozulmamalı."""
-
     def test_basic_select_and_count(self):
         cols, rows = run_report_query(self.db_path, "SELECT COUNT(*) FROM orders")
         self.assertEqual(rows, [(3,)])
@@ -153,8 +146,6 @@ class TestValidReportingQueries(SecurityTestBase):
 
 
 class TestReadOnlyEnforcement(SecurityTestBase):
-    """B. Salt okuma zorlaması — yazma şüphesi taşıyan her şey reddedilmeli."""
-
     WRITE_STATEMENTS = [
         "INSERT INTO orders VALUES (99, 1, '2025-01-01', 'pending', NULL, 0)",
         "UPDATE orders SET status = 'pending'",
@@ -199,12 +190,6 @@ class TestReadOnlyEnforcement(SecurityTestBase):
         self.assertEqual(self.files_in_dir(), files)
 
     def test_authorized_writes_blocked_at_connection_layer(self):
-        """URI katmanı: mode=ro, query_only devre dışı bırakılsa bile yazmayı engeller.
-
-        query_only bir bağlantı ayarıdır; ham bağlantıda kapatılabilir. Son savunma
-        hattı mode=ro URI'dir. Uygulama yolu (run_report_query) ayrıca authorizer
-        üzerinden PRAGMA değiştirmeyi reddeder (aşağıdaki test).
-        """
         with open_readonly(self.db_path) as con:
             self.assertEqual(con.execute("PRAGMA query_only").fetchone()[0], 1)
             self.assertEqual(con.execute("PRAGMA trusted_schema").fetchone()[0], 0)
@@ -212,8 +197,7 @@ class TestReadOnlyEnforcement(SecurityTestBase):
                 con.execute("INSERT INTO orders VALUES (99, 1, 'x', 'pending', NULL, 0)")
             with self.assertRaises(sqlite3.OperationalError):
                 con.execute("CREATE TABLE hack (x)")
-            # query_only ham bağlantıda kapatılabilir; mode=ro yine de yazmayı
-            # engellemeli (katmanlı savunma).
+            # query_only kapatılsa bile mode=ro yazmayı engellemeli.
             con.execute("PRAGMA query_only = OFF")
             self.assertEqual(con.execute("PRAGMA query_only").fetchone()[0], 0)
             with self.assertRaises(sqlite3.OperationalError):
@@ -222,7 +206,6 @@ class TestReadOnlyEnforcement(SecurityTestBase):
                 con.execute("CREATE TABLE hack2 (x)")
 
     def test_pragma_tampering_rejected_on_query_path(self):
-        """Uygulama sorgu yolu, query_only kapatma denemini reddetmeli."""
         before = self.db_state()
         for sql in ["PRAGMA query_only = OFF", "PRAGMA query_only=0", "PRAGMA query_only = 0"]:
             with self.subTest(sql=sql):
@@ -243,7 +226,6 @@ class TestReadOnlyEnforcement(SecurityTestBase):
         self.assertEqual(self.files_in_dir(), files)
 
     def test_multi_statement_rejected_as_query_rejected(self):
-        """Çok ifadeli SQL güvenlik ihlali olarak sınıflandırılmalı (D1 düzeltmesi)."""
         before = self.db_state()
         for sql in [
             "SELECT COUNT(*) FROM orders; DROP TABLE customers;",
@@ -257,14 +239,11 @@ class TestReadOnlyEnforcement(SecurityTestBase):
         self.assert_db_unchanged(before)
 
     def test_trailing_semicolon_still_allowed(self):
-        """Tek geçerli ifadenin sonundaki noktalı virgül meşru kalmalı."""
         _, rows = run_report_query(self.db_path, "SELECT COUNT(*) FROM orders;")
         self.assertEqual(rows, [(3,)])
 
 
 class TestDataAccessControls(SecurityTestBase):
-    """C. Veri erişim kontrolleri — e-posta ve izinsiz tablolar erişilemez kalır."""
-
     EMAIL_VECTORS = [
         "SELECT email FROM customers",
         'SELECT "email" FROM customers',
@@ -350,8 +329,6 @@ class TestDataAccessControls(SecurityTestBase):
 
 
 class TestResourceLimits(SecurityTestBase):
-    """D. Kaynak limitleri — sınır aşımı yanıltıcı kısmi sonuç döndürmemeli."""
-
     def _insert_rows(self, n):
         con = sqlite3.connect(self.db_path)
         con.executemany("INSERT INTO orders VALUES (?,?,?,?,?,?)",
@@ -360,39 +337,35 @@ class TestResourceLimits(SecurityTestBase):
         con.close()
 
     def test_rows_below_limit(self):
-        self._insert_rows(7)  # toplam 10
+        self._insert_rows(7)
         _, rows = run_report_query(self.db_path, "SELECT order_id FROM orders", max_rows=50)
         self.assertEqual(len(rows), 10)
 
     def test_rows_exactly_at_limit(self):
-        self._insert_rows(7)  # toplam 10
+        self._insert_rows(7)
         _, rows = run_report_query(self.db_path, "SELECT order_id FROM orders", max_rows=10)
         self.assertEqual(len(rows), 10)
 
     def test_rows_exceeding_limit(self):
-        self._insert_rows(7)  # toplam 10
+        self._insert_rows(7)
         with self.assertRaises(QueryRejected):
             run_report_query(self.db_path, "SELECT order_id FROM orders", max_rows=9)
-        # Sınır aşımı kısmi sonuç döndürmemeli (fonksiyon exception fırlatır).
         with self.assertRaises(QueryRejected):
             run_report_query(self.db_path, "SELECT order_id FROM orders", max_rows=1)
 
     def test_limit_below_row_count_rejected_and_high_limit_returns_all(self):
-        # Üç satırlı tabloda max_rows=1 reddedilir; max_rows=500 üçünü de döndürür.
         with self.assertRaises(QueryRejected):
             run_report_query(self.db_path, "SELECT order_id FROM orders", max_rows=1)
         _, rows = run_report_query(self.db_path, "SELECT order_id FROM orders", max_rows=500)
         self.assertEqual(len(rows), 3)
 
     def test_expensive_query_interrupted_by_timeout(self):
-        """Süre sınırı: deterministik, sınırlı ve gerçekten tetiklenen test."""
         for timeout in (0.3, 0.6):
             with self.subTest(timeout=timeout):
                 t0 = time.monotonic()
                 with self.assertRaises(QueryRejected) as ctx:
                     run_report_query(self.db_path, HEAVY_SINGLE_ROW, timeout_seconds=timeout)
                 elapsed = time.monotonic() - t0
-                # Sınır içinde kesilmeli (progress handler ~her 1000 vm op'ta bir).
                 self.assertLess(elapsed, timeout + 2.0, "süre sınırı göstergesi çalışmadı")
                 self.assertIn("süre", str(ctx.exception))
 
@@ -410,7 +383,6 @@ class TestResourceLimits(SecurityTestBase):
                     run_report_query(self.db_path, "SELECT 1", **kwargs)
 
     def test_timeout_error_distinguishable_from_operational(self):
-        """Süre sınırı ihlali QueryRejected; meşru SQL hatası OperationalError kalır."""
         with self.assertRaises(QueryRejected):
             run_report_query(self.db_path, HEAVY_SINGLE_ROW, timeout_seconds=0.3)
         with self.assertRaises(sqlite3.OperationalError) as ctx:

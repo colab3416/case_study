@@ -1,7 +1,5 @@
-"""Deterministik sonuç karşılaştırma ve davranış değerlendirme yardımcıları.
+"""SQL sonuçlarını referans satırlarla karşılaştırır ve ret ile netleştirme cevaplarını puanlar."""
 
-Strict-result eşleşmesi ile anlamsal doğruluk bilinçli olarak ayrı tutulur.
-"""
 import math
 
 PASS = "PASS"
@@ -15,6 +13,7 @@ def _numeric(value):
 
 
 def _values_equal(actual, expected, tolerance):
+    # None sorgunun çalışmadığını, [] ise çalışıp satır bulmadığını gösterir.
     if actual is None or expected is None:
         return actual is None and expected is None
     if _numeric(actual) and _numeric(expected):
@@ -29,18 +28,8 @@ def _rows_equal(actual, expected, tolerance):
 
 
 def _match_rows_unordered(actual, expected, tolerance):
-    """Beklenen ve gerçek satırlar arasında bire bir eşleştirme arar.
-
-    Kuhn'un artırıcı yol algoritması deterministik maksimum iki parçalı
-    eşleştirme yapar: bir gerçek satırın sahibi gerektiğinde başka bir satıra
-    taşınır, böylece örtüşen tolerans pencerelerinde bile geçerli bir atama
-    varsa bulunur. Greedy ilk eşleşme bu durumda yanlış-FAIL üretirdi. Her
-    gerçek satır en fazla bir beklenen satıra bağlanır; satırlar indeks
-    düzeyinde eşleştiği için yinelenen satır çokluğu korunur. Üretim
-    sorguları 500 satırla sınırlı olduğundan artırıcı zincir derinliği
-    (satır sayısı + 1) Python yığın sınırı içinde kalır.
-    """
-    owner = [-1] * len(actual)  # gerçek satır indeksi -> beklenen satır indeksi
+    """Tolerans aralıkları çakışırsa önceki eşleşmeyi taşıyıp her satırı bir kez kullanıyorum."""
+    owner = [-1] * len(actual)
 
     def augment(expected_index, visited):
         for actual_index in range(len(actual)):
@@ -61,15 +50,6 @@ def _match_rows_unordered(actual, expected, tolerance):
 
 
 def compare_rows(actual, expected, policy):
-    """Satırları politika ile karşılaştırır; gerekçeli sonuç döndürür.
-
-    Dönen sözlük: status, strict_match, shape, reason, expected/actual counts.
-    Ek sütunlar veya uyumsuz etiketler sessizce düzeltilmez. rows=null (sorgu
-    hiç yürütülmedi) ile rows=[] (yürütüldü, satır yok) ayrı değerlendirilir;
-    beklenen sonuç boş olsa bile yürütülmemiş sorgu strict PASS alamaz.
-    Sıralı olmayan karşılaştırma her beklenen satırı en fazla bir gerçek
-    satırla bire bir eşleştirir; yinelenen satır çokluğu korunur.
-    """
     policy = policy or {}
     tolerance = policy.get("numeric_tolerance_abs", 0.005)
     order_matters = policy.get("order_matters", False)
@@ -84,8 +64,6 @@ def compare_rows(actual, expected, policy):
         "actual_row_count": None,
     }
     if actual is None or expected is None:
-        # rows=null, sorgunun hiç yürütülmediği anlamına gelir; boş sonuç
-        # listesi (yürütüldü, satır yok) ile bir tutulamaz.
         missing = "actual" if actual is None else "expected"
         detail = "query did not execute" if actual is None else "nothing to compare"
         result["reason"] = f"{missing} rows null: {detail}"
@@ -123,16 +101,12 @@ def compare_rows(actual, expected, policy):
         if not matched:
             result["reason"] = f"no one-to-one match for expected row {unmatched_expected}"
             return result
-        # Satır sayıları eşit ve her beklenen satır bire bir eşleştiğine göre
-        # tüm gerçek satırlar kullanılmıştır; ayrıca kalan satır kontrolü
-        # gereksizdir.
 
     result.update(status=PASS, strict_match=True, reason="rows match")
     return result
 
 
 def canonical_month(value):
-    """Yalnızca açık YYYY-MM veya YYYY-MM-DD biçiminden YYYY-MM üretir."""
     if not isinstance(value, str):
         return None
     if len(value) == 7 and value[4] == "-" and value[:4].isdigit() and value[5:].isdigit():
@@ -144,7 +118,6 @@ def canonical_month(value):
 
 
 def canonical_quarter(value):
-    """Açık çeyrek etiketlerini 1-4 tamsayısına çevirir; bilinmeyeni None bırakır."""
     if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 4:
         return value
     if isinstance(value, str):
@@ -157,7 +130,6 @@ def canonical_quarter(value):
 
 
 def evaluate_behavior(item, record):
-    """Yapısal davranış kontrolleri; anlamsal uygunluk manuel incelemede kalır."""
     behavior = item.get("expected_behavior")
     sql, rows, answer = record.get("sql"), record.get("rows"), record.get("answer", "")
     checks = {

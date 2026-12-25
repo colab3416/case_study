@@ -1,4 +1,5 @@
-"""Faz 3.2 — deterministik biçimlendirme, varsayım ve sentetik anlamsal testler."""
+"""Tarih sınırları, kategori ağacı ve çoklu iadelerde doğru hesabı kontrol eder."""
+
 import json
 import sqlite3
 import sys
@@ -139,8 +140,6 @@ class AssistantFormattingTests(unittest.TestCase):
 
 
 class SemanticReferenceTests(unittest.TestCase):
-    """Bağımsız referanslar: modelden önce SQL doğruluğu doğrulanır."""
-
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="sem_")
         self.db = create_semantic_db(self.tmp.name)

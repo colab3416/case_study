@@ -1,9 +1,5 @@
-"""Kuzey Market değerlendirme çalıştırıcısı.
+"""Soru setini gerçek asistanla çalıştırır, doğruluğu ve gecikmeyi ölçer."""
 
-Üretim ChatModel ve ReportingAssistant sınıflarını doğrudan kullanır; ayrı bir
-SQL üretim hattı oluşturmaz. Model çağrılarını sayar, gecikmeyi monotonic saatle
-ölçer ve her soru hatasını diğerlerinden yalıtır.
-"""
 import argparse
 import hashlib
 import json
@@ -19,7 +15,6 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
-# Doğrudan betik çalıştırmasında da proje kökü içe aktarılabilsin.
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -46,8 +41,6 @@ GROUP_FILES = {
 
 
 class CountingModel:
-    """Çağrıları sayar ve uygulamanın kullanıcıya sade gösterdiği planlama hatasını izler."""
-
     def __init__(self, model):
         self._model = model
         self.calls = 0
@@ -64,12 +57,7 @@ class CountingModel:
                 self.planning_error = exc
             raise
 
-# Denetlenen hata kategorileri. Raporlara ham istisna metni asla yazılmaz;
-# ileti, uygulamanın kendi dizgileri olsa bile koşulsuz olarak atılır:
-# sağlayıcı/taşıma hataları uç nokta URL'i veya kimlik bilgisi, veritabanı
-# hataları şema/veri ayrıntısı, beklenmeyen istisnalar ise herhangi bir
-# içerik taşıyabilir. Bu yüzden her kategori için yalnızca denetimli kategori
-# adı ve istisna türü adı kaydedilir.
+# Ham hata metni adres veya anahtar içerebilir. Rapora yalnızca kategori ve türü yazıyorum.
 ERROR_CATEGORIES = (
     (QueryRejected, "query_rejected"),
     (sqlite3.DatabaseError, "database_error"),
@@ -82,7 +70,6 @@ UNEXPECTED_ERROR_CATEGORY = "unexpected_error"
 
 
 def classify_error(exc):
-    """İstisnayı denetlenen bir kategoriye eşler; tür sırası belirleyicidir."""
     for exc_type, category in ERROR_CATEGORIES:
         if isinstance(exc, exc_type):
             return category
@@ -90,7 +77,6 @@ def classify_error(exc):
 
 
 def describe_error(exc):
-    """Rapora yalnızca kategori ve istisna türü adı yazar; ham metin yazmaz."""
     return f"{classify_error(exc)} ({type(exc).__name__})"
 
 
@@ -126,11 +112,6 @@ def percentile(values, pct):
 
 
 def verify_references_for_group(items, db_path):
-    """Seçilen veritabanının saklı referanslarla uyumlu olduğunu doğrular.
-
-    Her referans SQL salt okunur çalıştırılır; uyuşmazlık varsa değerlendirme
-    başlamadan hata verilir. Böylece farklı bir veritabanı sessizce puanlanmaz.
-    """
     mismatches = []
     with open_readonly(db_path) as db:
         for item in items:
@@ -178,6 +159,7 @@ def evaluate_item(item, db_path, model):
             "rows": result.get("rows"),
             "answer": result.get("answer", ""),
         })
+        # Sağlayıcı hatası, ret testinde PASS sayılmasın.
         if model.planning_error is not None:
             raise model.planning_error
         if item["expected_behavior"] == "sql_answer":
@@ -196,7 +178,7 @@ def evaluate_item(item, db_path, model):
             record["behavior"] = evaluate_behavior(item, record)
             record["semantic_review"] = record["behavior"]["semantic_status"]
             record["answer_review"] = record["behavior"]["answer_status"]
-    except Exception as exc:  # değerlendirme yalıtımı; sistem çıkışı değil
+    except Exception as exc:
         record["error"] = describe_error(exc)
         record["error_category"] = classify_error(exc)
         record["strict_result"] = {"status": FAIL, "reason": "question execution error"}
@@ -271,7 +253,6 @@ def run(args):
     validate_output_path(out, *protected)
     if "synthetic_generalization" in groups:
         if synthetic_path is None:
-            # Mevcut sentetik fixture'ı geçici dizinde oluştur; sağlanan DB'ye dokunma.
             sys.path.insert(0, str(ROOT / "tests"))
             from semantic_fixtures import create_semantic_db
             temp_dir = tempfile.TemporaryDirectory(prefix="eval_syn_")
@@ -283,6 +264,7 @@ def run(args):
     dev_items = [item for item in items if item["group"] != "synthetic_generalization"]
     syn_items = [item for item in items if item["group"] == "synthetic_generalization"]
     if dev_items:
+        # Yanlış veritabanıyla ölçüm yapmamak için referansları model çağrısından önce kontrol ediyorum.
         verify_references_for_group(dev_items, db_path)
     if syn_items:
         verify_references_for_group(syn_items, synthetic_path)

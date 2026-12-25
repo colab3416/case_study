@@ -1,9 +1,5 @@
-"""Deterministik ve uydurma içermeyen SQL sonucu biçimlendirme.
+"""SQL sonuçlarını Türkçe sayı biçimiyle Markdown tabloya dönüştürür."""
 
-Bu modül yalnızca döndürülen satırları ve sütun etiketlerini sunar. Toplam,
-oran, eğilim veya başka bir türetilmiş değer hesaplamaz. Yapılandırılmış
-çıktıdaki SQL ve satırlar ayrıca korunur.
-"""
 import math
 import re
 
@@ -16,7 +12,6 @@ MONEY_LABEL = re.compile(
 
 
 def _escape_cell(value):
-    """Tablo yapısını bozabilecek karakterleri güvenli biçimde kaçışlar."""
     text = str(value)
     text = text.replace("\\", "\\\\")
     text = text.replace("|", "\\|")
@@ -24,16 +19,10 @@ def _escape_cell(value):
 
 
 def _is_money_label(label):
-    """Sütun adı açıkça parasal bağlam gösteriyorsa True döner."""
     return MONEY_LABEL.search(str(label)) is not None
 
 
 def _format_number(value, monetary):
-    """Sayıyı değerini değiştirmeden okunur biçimde yazar.
-
-    Parasal bağlam yalnızca sütun adından anlaşılır. Diğer sayılarda anlamlı
-    basamaklar korunur; sıfır olmayan bir değer asla 0,00 diye gösterilmez.
-    """
     if isinstance(value, bool):
         return "Evet" if value else "Hayır"
     if isinstance(value, int):
@@ -42,7 +31,7 @@ def _format_number(value, monetary):
         return NULL_LABEL
     if monetary:
         rounded = round(value, 2)
-        # Sıfır olmayan bir değer kuruş yuvarlamasıyla kaybolmasın.
+        # Kuruşa yuvarlama tutarı sıfırlarsa daha fazla basamak gösteriyorum.
         if math.isclose(value, 0, rel_tol=0, abs_tol=1e-12) or not math.isclose(
                 rounded, 0, rel_tol=0, abs_tol=1e-12):
             text = f"{rounded:.2f}"
@@ -69,12 +58,6 @@ def _format_cell(value, monetary):
 
 
 def format_result(columns, rows, assumption=None):
-    """Satırları ve anlamlı sütun adlarını doğrudan Türkçe tabloya çevirir.
-
-    Ek toplam veya başka bir hesaplama üretmez. NULL değerleri sıfırdan ayrı
-    gösterir. Varsayım verilmişse tabloya ekler. Hücrelerdeki ters bölü, dikey
-    çizgi ve satır sonları tabloyu bozmayacak şekilde kaçışlanır.
-    """
     lines = []
     if assumption:
         lines.extend([f"Varsayım: {_escape_cell(assumption)}", ""])

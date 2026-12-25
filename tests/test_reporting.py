@@ -1,3 +1,5 @@
+"""Gerçek SQLite verisiyle tek soru, toplu çalışma ve sohbet akışını test eder."""
+
 import io
 import json
 import unittest

@@ -1,3 +1,5 @@
+"""Tek soru ve toplu soru için kullandığım komut satırı arayüzü."""
+
 import argparse
 import json
 import sqlite3
@@ -14,7 +16,6 @@ BATCH_ITEM_ERROR = "Soru işlenemedi. Lütfen daha sonra tekrar deneyin."
 
 
 def _validate_batch_items(items):
-    """Toplu girdisinin tamamını yürütme ve model çağrısından önce doğrular."""
     if not isinstance(items, list):
         raise ValueError("Toplu soru dosyası bir liste olmalı.")
     for index, item in enumerate(items):
@@ -45,7 +46,6 @@ def run(args):
                 KeyError, RuntimeError, TypeError):
             if not args.batch:
                 raise
-            # Kullanıcının özgün sorusu korunur; iç hata ayrıntısı sızdırılmaz.
             record = {"question": question, "sql": None, "rows": None,
                       "answer": BATCH_ITEM_ERROR}
         results.append({"id": item["id"], **record})
@@ -72,6 +72,4 @@ if __name__ == "__main__":
     except (OSError, sqlite3.Error, httpx.HTTPError):
         parser.exit(1, "İstek işlenemedi. Yapılandırmayı ve girdileri denetleyin.\n")
     except ValueError as exc:
-        # Yapılandırma/doğrulama hataları açık kalır; beklenmeyen iç ayrıntılar
-        # veya yığın izleri kullanıcıya gösterilmez.
         parser.exit(1, f"{safe_error_detail(exc)}\n")

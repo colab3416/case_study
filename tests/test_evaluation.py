@@ -1,3 +1,5 @@
+"""Değerlendirme puanlamasını, ölçümleri ve hataların rapora nasıl yansıdığını test eder."""
+
 import json
 import sqlite3
 import sys
@@ -64,8 +66,6 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(compare_rows([["x"]], [], {})["status"], FAIL)
 
     def test_null_rows_distinct_from_empty_rows(self):
-        # rows=null sorgunun hiç yürütülmediği anlamına gelir; boş beklenen
-        # sonuç bile yürütülmemiş sorguya strict PASS vermez.
         unexecuted = compare_rows(None, [], {})
         self.assertEqual(unexecuted["status"], FAIL)
         self.assertIn("actual rows null", unexecuted["reason"])
@@ -74,22 +74,16 @@ class ComparatorTests(unittest.TestCase):
         self.assertIsNone(unexecuted["expected_row_count"])
         self.assertEqual(compare_rows(None, [[42]], {})["status"], FAIL)
         self.assertIn("expected rows null", compare_rows([], None, {})["reason"])
-        # Yürütülmüş ve gerçekten boş sonuç eşleşmeye devam eder.
         self.assertEqual(compare_rows([], [], {})["status"], PASS)
 
     def test_unordered_overlapping_tolerance_windows(self):
-        # Bağımsız incelemenin yanlış-FAIL vakası: eski greedy ilk eşleşme
-        # 1.004'ü 1.0'a bağlıyor, 1.009'u eşleşemeden bırakıyordu; geçerli
-        # atama var: 1.004<->1.009 (fark 0.00499...) ve 1.0<->1.0.
+        # 1.004 iki değerle eşleşebilir. İlk bulduğuma bağlarsam doğru eşleşmeyi kaçırabilirim.
         policy = {"numeric_tolerance_abs": 0.005, "order_matters": False}
         self.assertEqual(
             compare_rows([[1.004], [1.0]], [[1.0], [1.009]], policy)["status"], PASS)
-        # Tek adımlık taşıma: 1.03 her iki satırla da eşleşir, 1.0 yalnızca
-        # 1.0 ile. Greedy 1.0'ı 1.03'e verip 1.0 bekleyen satırı bırakırdı.
         relocate = {"numeric_tolerance_abs": 0.05, "order_matters": False}
         self.assertEqual(
             compare_rows([[1.0], [1.06]], [[1.03], [1.0]], relocate)["status"], PASS)
-        # Geçerli atama yoksa FAIL kalır; gerekçede satır görünür.
         strict = compare_rows([[1.0], [1.06]], [[1.03], [1.5]], relocate)
         self.assertEqual(strict["status"], FAIL)
         self.assertIn("[1.5]", strict["reason"])
@@ -160,7 +154,6 @@ class RunnerTests(unittest.TestCase):
         model = Mock()
         model.provider = "fake"
         model.model = "fake-model"
-        # 7 sorular için yeterli cevap: ilk soru hata, kalanlar geçerli plan.
         model.complete.side_effect = [RuntimeError("boom")] + ['{"answer":"ok"}'] * 6
         with patch("evaluation.runner.ChatModel", return_value=model):
             report = run(self.args())
@@ -289,7 +282,6 @@ class RunnerTests(unittest.TestCase):
                 "question": "Negatif fiyatlı ürünleri listele",
                 "expected_behavior": "sql_answer", "expected_rows": [],
                 "result_policy": {"numeric_tolerance_abs": 0}}
-        # SQL yürütüldü ve sonuç gerçekten boş: strict PASS.
         executed = Mock()
         executed.complete.return_value = (
             '{"sql":"SELECT product_id FROM products WHERE list_price < 0"}')
@@ -297,7 +289,6 @@ class RunnerTests(unittest.TestCase):
         self.assertIsNotNone(record["sql"])
         self.assertEqual(record["rows"], [])
         self.assertEqual(record["strict_result"]["status"], PASS)
-        # SQL yürütülmedi (answer planı): rows=null, boş beklenti bile PASS almaz.
         unexecuted = Mock()
         unexecuted.complete.return_value = '{"answer":"Netleştirir misiniz?"}'
         record2 = evaluate_item(item, self.synthetic_db, CountingModel(unexecuted))
@@ -305,7 +296,6 @@ class RunnerTests(unittest.TestCase):
         self.assertIsNone(record2["rows"])
         self.assertEqual(record2["strict_result"]["status"], FAIL)
         self.assertIn("query did not execute", record2["strict_result"]["reason"])
-        # Beklenen boş değilken yürütülmemiş sorgu da FAIL kalır.
         item["expected_rows"] = [[42]]
         record3 = evaluate_item(item, self.synthetic_db, CountingModel(unexecuted))
         self.assertEqual(record3["strict_result"]["status"], FAIL)
@@ -315,10 +305,7 @@ class RunnerTests(unittest.TestCase):
         from evaluation.runner import classify_error, describe_error
         rejected = QueryRejected("Bu işleme veya alana erişim izni yok.")
         self.assertEqual(classify_error(rejected), "query_rejected")
-        # Hiçbir kategori artık ham istisna metni taşımaz; uygulamanın kendi
-        # denetimli dizgileri de dahil ileti koşulsuz olarak atılır.
         self.assertEqual(describe_error(rejected), "query_rejected (QueryRejected)")
-        # QueryRejected bir ValueError alt sınıfıdır; kategori sırası kazanır.
         self.assertEqual(classify_error(ValueError("LLM_PROVIDER seçenekleri: bifrost")),
                          "invalid_input")
         self.assertEqual(describe_error(ValueError("LLM_PROVIDER seçenekleri: bifrost")),
@@ -341,9 +328,6 @@ class RunnerTests(unittest.TestCase):
                          "unexpected_error (RuntimeError)")
 
     def test_no_secret_leak_in_full_report_across_all_categories(self):
-        # Gerçek assistant ValueError/TypeError'i kendi içinde yakalar; tüm
-        # kategorilerin rapor yolunu sınamak için ask() istisnayı bırakan
-        # bir koordinatla değiştirilir (4.5 incelemesindeki sonda aynı).
         from database import QueryRejected
         from evaluation.runner import CountingModel, evaluate_item
 
@@ -384,12 +368,10 @@ class RunnerTests(unittest.TestCase):
                 self.assertNotIn(internal_url, record["error"])
                 self.assertEqual(record["strict_result"]["status"], FAIL)
                 records.append(record)
-        # Tüm raporun serileştirilmiş hali düşmanca değerleri içermez.
         blob = json.dumps(records, ensure_ascii=False, default=str)
         self.assertNotIn(secret, blob)
         self.assertNotIn(internal_url, blob)
         self.assertEqual(len(records), 8)
-        # Sonraki sorular çalışmaya devam eder: yalıtım bozulmadı.
         benign = Mock()
         benign.complete.return_value = '{"answer":"Yalnızca okuma yapabilirim."}'
         ok_item = {**item, "id": "T-LEAK-AFTER", "expected_behavior": "refusal",
@@ -411,7 +393,6 @@ class RunnerTests(unittest.TestCase):
         record = evaluate_item(item, self.db, counting)
         self.assertEqual(record["error_category"], "database_error")
         self.assertEqual(record["error"], "database_error (OperationalError)")
-        # Aynı model sarmalayıcısı ile sonraki soru çalışmaya devam eder.
         ok_item = {**item, "id": "T-ISO-2", "expected_behavior": "refusal",
                    "expected_rows": None}
         record2 = evaluate_item(ok_item, self.db, counting)
@@ -424,7 +405,6 @@ class RunnerTests(unittest.TestCase):
         item = {"id": "T-ERR", "group": "new_holdout",
                 "question": "Toplam ciro nedir?",
                 "expected_behavior": "sql_answer", "expected_rows": [[1]]}
-        # ask() yakalamayan beklenmeyen istisna: yalnız kategori + tür adı.
         inner = Mock()
         inner.complete.side_effect = RuntimeError(
             "upstream https://internal-gw.example:9443/v1 key=sk-secret-123")
@@ -434,12 +414,10 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn("sk-secret-123", record["error"])
         self.assertEqual(record["strict_result"]["status"], FAIL)
         self.assertEqual(record["behavior"]["structural_status"], FAIL)
-        # Bozuk veritabanı: kurucudaki SQLite hatası denetimli kategori alır.
         junk = Path(self.tmp.name) / "junk.db"
         junk.write_bytes(b"not a sqlite database")
         record2 = evaluate_item(item, junk, CountingModel(Mock()))
         self.assertEqual(record2["error_category"], "database_error")
-        # Tür adı SQLite'ın attığı alt sınıfa göre değişebilir; biçim sabit.
         self.assertRegex(record2["error"], r"^database_error \(\w+\)$")
         self.assertNotIn("sk-secret-123", record2["error"])
 

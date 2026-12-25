@@ -1,9 +1,4 @@
-"""Faz 4.1 — bağımsız referans SQL doğrulayıcısı.
-
-Model SQL'i veya model çıktısı kullanmaz. Yalnızca evaluation/questions altındaki
-reference_sql alanlarını geliştirme veritabanında salt okunur çalıştırır ve
-expected_rows ile karşılaştırır.
-"""
+"""Elle yazdığım referans SQL'leri çalıştırır ve beklenen sonuçlarla karşılaştırır."""
 import json
 import sys
 import tempfile
@@ -47,7 +42,6 @@ def main():
                 target = DB
             with open_readonly(target) as db:
                 rows = [list(row) for row in db.execute(sql)]
-            # Tek karşılaştırıcı: her sorunun onaylı result_policy'si uygulanır.
             result = compare_rows(rows, expected, item.get("result_policy"))
             ok = result["status"] == PASS
             print(f"{item['id']} [{item['group']}]: {'OK' if ok else 'MISMATCH'} "

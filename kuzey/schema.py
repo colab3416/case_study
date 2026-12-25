@@ -1,8 +1,9 @@
+"""Model için izinli tablo, sütun ve yabancı anahtar bilgilerini hazırlar."""
+
 from database import REPORT_COLUMNS, open_readonly
 
 
 def build_schema_context(db_path):
-    """Seçilen dosyadan raporlamaya açık alanları ve ilişkileri okur."""
     tables = []
     joins = []
     with open_readonly(db_path) as db:

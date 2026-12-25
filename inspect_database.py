@@ -1,3 +1,5 @@
+"""Veritabanını ilk incelemede kullandığım araç. Şemayı, ilişkileri ve satış özetini gösterir."""
+
 import argparse
 import sqlite3
 from pathlib import Path

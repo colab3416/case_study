@@ -1,4 +1,5 @@
-"""Faz 3.4 — tablo güvenliği, varsayım bağlamı, boş sonuç, sayısal duyarlılık."""
+"""Sonuç tablolarını, sayı hassasiyetini ve varsayımların gösterilmesini test eder."""
+
 import json
 import sys
 import tempfile
@@ -22,11 +23,9 @@ class TableSafetyTests(unittest.TestCase):
         self.assertIn("a\\|b", data_line)
         self.assertIn("line1 line2", data_line)
         self.assertIn("c:\\\\tmp\\\\x", data_line)
-        # Başlık da kaçışlanır.
         self.assertIn("col\\|one", answer)
         self.assertIn("col two", answer)
         self.assertIn("path\\\\col", answer)
-        # Tablo satır yapısı bozulmaz: her satır aynı sayıda ayraç taşır.
         table_lines = [line for line in answer.splitlines() if line.startswith("|")]
         counts = {line.count("|") - line.count("\\|") for line in table_lines}
         self.assertEqual(len(counts), 1)
@@ -103,8 +102,6 @@ class AssistantTargetedTests(unittest.TestCase):
         self.assertIn("2 sipariş.", result["answer"])
 
     def test_stale_assumption_not_reused_after_repair(self):
-        # İlk plan SQL hatası verir ve varsayım taşır. Onarım sonrası yeni plan
-        # varsayımsızdır; eski varsayım nihai cevapta görünmemelidir.
         model = Mock()
         model.complete.side_effect = [
             json.dumps({"sql": "SELECT missing_column FROM products",

@@ -1,1 +1,1 @@
-"""Kuzey Market raporlama asistanı."""
+"""Kuzey Market asistanının model, şema, güvenlik ve cevap biçimlendirme modülleri."""
