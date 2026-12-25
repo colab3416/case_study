@@ -15,6 +15,13 @@ class ProviderTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True):
             ChatModel("cloudflare").complete([], json_mode=True)
             self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 4096)
+            os.environ["CLOUDFLARE_MODEL"] = "@cf/openai/gpt-oss-20b"
+            os.environ["CLOUDFLARE_MAX_TOKENS"] = "12288"
+            ChatModel("cloudflare").complete([], json_mode=True)
+            self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 12288)
+            del os.environ["CLOUDFLARE_MAX_TOKENS"]
+            ChatModel("cloudflare").complete([], json_mode=True)
+            self.assertNotIn("max_tokens", post.call_args.kwargs["json"])
             os.environ["CLOUDFLARE_MAX_TOKENS"] = "0"
             with self.assertRaisesRegex(ValueError, "CLOUDFLARE_MAX_TOKENS"):
                 ChatModel("cloudflare")
@@ -25,7 +32,7 @@ class ProviderTests(unittest.TestCase):
                "OPENAI_API_KEY": "oa", "VLLM_MODEL": "local-chat"}
         cases = [
             (None, "https://api.cloudflare.com/client/v4/accounts/" + "a" * 32 + "/ai/v1",
-             "@cf/zai-org/glm-4.7-flash", {"Authorization": "Bearer cf"}),
+             "@cf/openai/gpt-oss-120b", {"Authorization": "Bearer cf"}),
             ("openai", "https://api.openai.com/v1", "gpt-4.1-mini", {"Authorization": "Bearer oa"}),
             ("vllm", "http://127.0.0.1:8000/v1", "local-chat", {}),
         ]
@@ -41,6 +48,10 @@ class ProviderTests(unittest.TestCase):
                         self.assertEqual(kwargs["headers"], headers)
                         self.assertEqual(kwargs["json"]["model"], model)
                         self.assertEqual("response_format" in kwargs["json"], json_mode)
+                        if provider is None:
+                            self.assertEqual(kwargs["json"]["max_tokens"], 4096)
+                        else:
+                            self.assertNotIn("max_tokens", kwargs["json"])
 
     @patch("kuzey.llm.httpx.post")
     def test_bifrost_bearer_and_json_mode(self, post, dotenv):

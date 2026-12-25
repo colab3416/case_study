@@ -8,6 +8,8 @@ from dotenv import load_dotenv
 
 PROVIDERS = ("cloudflare", "openai", "vllm", "bifrost")
 BIFROST_AUTH_MODES = ("bearer", "virtual_key")
+DEFAULT_CLOUDFLARE_MODEL = "@cf/openai/gpt-oss-120b"
+DEFAULT_CLOUDFLARE_MAX_TOKENS = 4096
 
 
 def required(name):
@@ -27,11 +29,13 @@ class ChatModel:
                 raise ValueError("CLOUDFLARE_ACCOUNT_ID geçersiz.")
             base = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
             token = required("CLOUDFLARE_API_TOKEN")
-            self.model = os.getenv("CLOUDFLARE_MODEL") or "@cf/zai-org/glm-4.7-flash"
+            self.model = os.getenv("CLOUDFLARE_MODEL", "").strip() or DEFAULT_CLOUDFLARE_MODEL
             token_budget = os.getenv("CLOUDFLARE_MAX_TOKENS", "").strip()
             if token_budget and not re.fullmatch(r"[1-9][0-9]{0,8}", token_budget):
                 raise ValueError("CLOUDFLARE_MAX_TOKENS pozitif bir tam sayı olmalı.")
-            self.max_tokens = int(token_budget) if token_budget else None
+            self.max_tokens = DEFAULT_CLOUDFLARE_MAX_TOKENS if self.model == DEFAULT_CLOUDFLARE_MODEL else None
+            if token_budget:
+                self.max_tokens = int(token_budget)
         elif self.provider == "openai":
             base = "https://api.openai.com/v1"
             token = required("OPENAI_API_KEY")

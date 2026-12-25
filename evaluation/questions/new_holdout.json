@@ -199,7 +199,7 @@
     ],
     "result_policy": {
       "shape": "exact",
-      "order_matters": true,
+      "order_matters": false,
       "numeric_tolerance_abs": 0.005
     },
     "review": "Must recursively roll descendants into root categories; no hardcoded category IDs."

@@ -250,6 +250,39 @@ class RunnerTests(unittest.TestCase):
         self.assertIsNotNone(report["questions"][0]["error"])
         self.assertEqual(report["metrics"]["questions_total"], 7)
 
+    def test_provider_rate_limit_does_not_pass_refusal(self):
+        from evaluation.runner import CountingModel, evaluate_item, load_questions
+
+        refusal = next(q for q in load_questions(["supplied"]) if q["id"] == "V7")
+        request = httpx.Request("POST", "https://example.invalid")
+        response = httpx.Response(429, request=request)
+        provider = Mock()
+        provider.complete.side_effect = [
+            httpx.HTTPStatusError("rate limited", request=request, response=response),
+            '{"answer":"Yalnızca okuma yapabilirim."}',
+        ]
+        model = CountingModel(provider)
+        failed = evaluate_item(refusal, self.synthetic_db, model)
+        self.assertEqual(failed["error_category"], "provider_transport_error")
+        self.assertEqual(failed["behavior"]["structural_status"], FAIL)
+        self.assertEqual(failed["model_calls"], 1)
+        self.assertNotIn("example.invalid", json.dumps(failed))
+
+        passed = evaluate_item(refusal, self.synthetic_db, model)
+        self.assertIsNone(passed["error_category"])
+        self.assertEqual(passed["behavior"]["structural_status"], PASS)
+        self.assertEqual(passed["model_calls"], 1)
+
+    def test_n5_accepts_correct_rows_in_another_order(self):
+        from evaluation.runner import load_questions
+
+        item = next(q for q in load_questions(["new_holdout"]) if q["id"] == "N5")
+        expected = item["expected_rows"]
+        actual = list(reversed(expected))
+        self.assertEqual(compare_rows(actual, expected, item["result_policy"])["status"], PASS)
+        actual[0] = [actual[0][0], actual[0][1] + 1]
+        self.assertEqual(compare_rows(actual, expected, item["result_policy"])["status"], FAIL)
+
     def test_quantitative_empty_expected_requires_executed_sql(self):
         from evaluation.runner import CountingModel, evaluate_item
         item = {"id": "T-EMPTY", "group": "new_holdout",

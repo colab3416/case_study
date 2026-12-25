@@ -8,6 +8,7 @@ from tempfile import NamedTemporaryFile
 from unittest.mock import Mock, patch
 
 from ask import run
+from chat_app import text_history
 from kuzey.assistant import ReportingAssistant
 from kuzey.schema import build_schema_context
 
@@ -16,6 +17,37 @@ SQL = "SELECT COUNT(*) FROM products WHERE is_active = 1"
 
 
 class ReportingTests(unittest.TestCase):
+    def test_chat_followup_uses_previous_question_and_answer(self):
+        model = Mock()
+        sql = (
+            "SELECT p.name, SUM(i.quantity) AS adet FROM order_items i "
+            "JOIN products p USING (product_id) JOIN orders o USING (order_id) "
+            "WHERE o.status <> 'cancelled' AND strftime('%Y', o.order_ts, '+3 hours') = '2025' "
+            "GROUP BY p.product_id ORDER BY adet DESC, p.product_id LIMIT 1"
+        )
+        question = "En iyi ürünümüz hangisi?"
+        followup = "Satış adedine göre, 2025 için."
+        clarification = "Ciroya göre mi, satış adedine göre mi?"
+        model.complete.side_effect = [
+            json.dumps({"answer": clarification}), json.dumps({"sql": sql}),
+            "Tarih Kitabı Mini, 1.461 adet.", json.dumps({"answer": clarification}),
+        ]
+        assistant = ReportingAssistant(DB, model)
+        first = assistant.ask(question)
+        self.assertIsNone(first["sql"])
+        history = text_history([
+            {"role": "user", "content": [{"type": "text", "text": question}]},
+            {"role": "assistant", "content": first["answer"]},
+        ])
+        second = assistant.ask(followup, history=history)
+        self.assertEqual(second["rows"], [["Tarih Kitabı Mini", 1461]])
+        planning = model.complete.call_args_list[1].args[0]
+        self.assertEqual([m["content"] for m in planning[1:]], [question, clarification, followup])
+        summary = json.loads(model.complete.call_args_list[2].args[0][-1]["content"])
+        self.assertEqual(summary["conversation"], history)
+        assistant.ask("Yeni oturum")
+        self.assertEqual(len(model.complete.call_args.args[0]), 2)
+
     def test_schema(self):
         context = build_schema_context(DB)
         self.assertIn("orders.customer_id = customers.customer_id", context)

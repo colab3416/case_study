@@ -46,17 +46,23 @@ GROUP_FILES = {
 
 
 class CountingModel:
-    """Mevcut model arayüzünü sarmalar; davranışını değiştirmez, çağrı sayar."""
+    """Çağrıları sayar ve uygulamanın kullanıcıya sade gösterdiği planlama hatasını izler."""
 
     def __init__(self, model):
         self._model = model
         self.calls = 0
+        self.planning_error = None
         self.provider = getattr(model, "provider", None)
         self.model = getattr(model, "model", None)
 
     def complete(self, messages, *, json_mode=False):
         self.calls += 1
-        return self._model.complete(messages, json_mode=json_mode)
+        try:
+            return self._model.complete(messages, json_mode=json_mode)
+        except (httpx.HTTPError, OSError) as exc:
+            if json_mode:
+                self.planning_error = exc
+            raise
 
 # Denetlenen hata kategorileri. Raporlara ham istisna metni asla yazılmaz;
 # ileti, uygulamanın kendi dizgileri olsa bile koşulsuz olarak atılır:
@@ -143,6 +149,8 @@ def verify_references_for_group(items, db_path):
 
 def evaluate_item(item, db_path, model):
     started = time.monotonic()
+    model.calls = 0
+    model.planning_error = None
     record = {
         "id": item["id"],
         "group": item["group"],
@@ -170,6 +178,8 @@ def evaluate_item(item, db_path, model):
             "rows": result.get("rows"),
             "answer": result.get("answer", ""),
         })
+        if model.planning_error is not None:
+            raise model.planning_error
         if item["expected_behavior"] == "sql_answer":
             expected = item.get("expected_rows")
             if expected is None:
@@ -283,7 +293,6 @@ def run(args):
     for item in items:
         item_db = synthetic_path if item["group"] == "synthetic_generalization" else db_path
         records.append(evaluate_item(item, item_db, model))
-        model.calls = 0  # soru başına çağrı sayımı
     duration = time.monotonic() - started
 
     report = {

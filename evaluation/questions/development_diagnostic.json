@@ -49,7 +49,7 @@
   },
   {
     "id": "D3",
-    "question": "2025 yılında hesabını silmiş müşterilerin geçmiş siparişlerinden ne kadar ciro elde edildi?",
+    "question": "Bugün hesabı silinmiş olan müşterilerin 2025 yılında verdiği siparişlerden ne kadar ciro elde edildi?",
     "difficulty": "medium",
     "group": "development_diagnostic",
     "expected_behavior": "sql_answer",
