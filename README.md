@@ -106,6 +106,8 @@ Referans SQL sorgularını doğrulamak için:
 
 ## 7. Değerlendirme sonuçları
 
+[Veri analizi notebook’unda](database_analysis.ipynb) veritabanı şemasını, veri kalitesini ve ciro ile iade hesaplarını inceledim.
+
 Toplam 27 soru üzerinde beş farklı LLM'i değerlendirdim.
 
 Teslim modeli olarak seçtiğim GPT-OSS-120B, 24 sayısal sorunun 22'sini geçerek %91,7 katı doğruluk elde etti.
@@ -121,7 +123,21 @@ LLM tarafından üretilen SQL sorguları her zaman semantik olarak doğru olmaya
 - [Değerlendirme raporu](docs/EVALUATION.md)
 - [Oracle ortamına geçiş tasarım notu](docs/ORACLE_DESIGN_NOTE.md)
 
-## 8. Mimari diyagramlar
+## 8. Bonus çalışmalar
+
+### Uyguladıklarım
+
+- **Gradio sohbet arayüzü.** Kullanıcı takip sorusu sorduğunda aynı oturumdaki son sekiz mesajı bağlam olarak kullanıyorum. Örneğin kullanıcı “En iyi ürünümüz hangisi?” sorusuna gelen netleştirmeye “Satış adedine göre” diye cevap verebiliyor.
+- **Güvenlik testleri.** Yazma işlemlerinin ve e-posta sütununa erişimin engellendiğini, sorgu süresi ve satır sınırının uygulandığını otomatik testlerle kontrol ettim. [Güvenlik testleri](tests/test_database_security.py)
+- **Soru başına gecikme.** Değerlendirme çalıştırıcısında her sorunun toplam yanıt süresini ve model çağrısı sayısını kaydediyorum. Süreleri ortalama, medyan ve p95 olarak özetliyorum. [Değerlendirme raporu](docs/EVALUATION.md)
+
+### Sonraki adımda nasıl yapardım?
+
+- **Soruya göre şema seçimi.** Bu vakada altı tablonun izinli şeması kısa olduğu için tamamını modele gönderiyorum. Daha büyük bir şemada tablo ve sütun açıklamalarını Türkçe destekleyen bir embedding modeliyle vektöre çevirip PostgreSQL üzerinde `pgvector` ile indekslerdim. Yeni soruyu aynı modelle vektöre çevirir, aramayı kullanıcının yetkili olduğu tablolarla sınırlandırırdım. En ilgili tabloları seçtikten sonra gerekli JOIN bağlantılarını modele verirdim.
+- **Benzer soru–SQL örnekleri.** Ay sınırı, alt kategoriler ve çoklu iadeler için elle doğrulanmış soru–SQL çiftlerini ayrı bir koleksiyonda tutardım. Yeni soruya en yakın iki veya üç örneği embedding benzerliğine göre seçip prompt'a eklerdim. Örnek havuzunun dışında tuttuğum sorularda bu yaklaşımın doğruluğu ve gecikmeyi nasıl etkilediğini ölçerdim. Aslında burada bir Cache yapısı kurguluyoruz gibi oluyor.
+- **Soru başına tahmini maliyet.** Model istemcisinde sağlayıcının `usage` alanındaki girdi ve çıktı tokenlarını her planlama, düzeltme ve özet çağrısı için kaydederdim. Fiyatları model ve tarih bazında bir yapılandırma dosyasında tutar, girdi ve çıktıyı kendi birim fiyatıyla çarpıp soru başına toplardım. Bir çağrıda kullanım bilgisi eksikse tahmini maliyeti boş bırakır, gecikme ve çağrı sayısını raporlamaya devam ederdim.
+
+## 9. Mimari diyagramlar
 
 ### Current Architecture
 

@@ -48,9 +48,6 @@ results.json
 # Supplied case-study assets — local only until approved
 /CaseStudy/
 
-# Analysis notebook with stored outputs — local only until reviewed
-/database_analysis.ipynb
-
 # OS and editor files
 .DS_Store
 Thumbs.db
